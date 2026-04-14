@@ -1,0 +1,15 @@
+exchanges:
+  - name: "telemetry_exchange"
+    kind: "topic"
+
+queues:
+  - name: "telemetry_queue"
+    queue_type: "quorum"
+    arguments: {}
+
+bindings:
+  - source: "telemetry_exchange"
+    destination: "telemetry_queue"
+    destination_type: "queue"
+    # Using a wildcard routing key so it catches 'logs.decoy' or any other source you add later
+    routing_key: "logs.#"

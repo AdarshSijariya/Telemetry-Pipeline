@@ -82,21 +82,25 @@ async def process_and_publish(source_name: str, log_stream):
     exchange_name = CONFIG["AGENT"].get("EXCHANGE", "telemetry_exchange")
     routing_key = CONFIG["AGENT"].get("ROUTING_KEY", "telemetry")
 
-    async for line in log_stream:
-        clean_line = line.strip()
-        if not clean_line:
-            continue
+    try:
+        async for line in log_stream:
+            clean_line = line.strip()
+            if not clean_line:
+                continue
 
-        payload = {
-            "source": source_name,
-            "raw_log": clean_line
-        }
+            payload = {
+                "source": source_name,
+                "raw_log": clean_line
+            }
 
-        try:
-            await RMQ.publish_task(exchange_name, routing_key, payload)
-            ECHO.info(f"[blue]Published:[/] {payload}")
-        except Exception as e:
-            ECHO.error(f"[red]Publish failed:[/] {e}")
+            try:
+                await RMQ.publish_task(exchange_name, routing_key, payload)
+                ECHO.info(f"[blue]Published:[/] {payload}")
+            except Exception as e:
+                ECHO.error(f"[red]Publish failed:[/] {e}")
+
+    except Exception as e:
+        ECHO.error(f"[red]{source_name} crashed:[/] {e}")
     
 
 async def main():
@@ -104,32 +108,39 @@ async def main():
 
     try:
     
-        for i in range(10):
+        for i in range(20):
             try:
                 await RMQ.connect()
                 break
             except Exception:
                 ECHO.warning(f"Retrying RMQ connection... ({i+1})")
-                await asyncio.sleep(2)
+                await asyncio.sleep(3)
         else:
             raise Exception("RMQ not available")
 
-        
+        # Setup topology
         try:
             topology = load_topology_config("topology.yaml")
             await RMQ.setup_topology(topology)
         except Exception as e:
             ECHO.error(f"[red]Topology setup failed:[/] {e}")
 
-        
         is_docker = os.path.exists("/var/run/docker.sock")
 
         if is_docker:
             ECHO.info("[cyan]Running in Docker mode (dual source)[/]")
-            await asyncio.gather(
-                process_and_publish("docker_socket", tail_docker_logs()),
-                process_and_publish("file_stream", tail_file_logs())
-            )
+
+            tasks = [
+                asyncio.create_task(process_and_publish("docker_socket", tail_docker_logs())),
+                asyncio.create_task(process_and_publish("file_stream", tail_file_logs()))
+            ]
+
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            for r in results:
+                if isinstance(r, Exception):
+                    ECHO.error(f"[red]Task failed:[/] {r}")
+
         else:
             ECHO.info("[cyan]Running in LOCAL mode (file only)[/]")
             await process_and_publish("file_stream", tail_file_logs())
@@ -142,7 +153,7 @@ async def main():
 
     finally:
         await RMQ.close()
-        
+                
 if __name__ == "__main__":
     try:
         asyncio.run(main())

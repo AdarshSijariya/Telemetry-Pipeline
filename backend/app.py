@@ -57,13 +57,13 @@ async def lifespan(app: FastAPI):
     app.state.db = MONGO.get_db("treacle")
 
     
-    for i in range(10):
+    for i in range(20):
         try:
             await RMQ.connect()
             break
         except Exception:
             ECHO.warning(f"Retrying RMQ connection... ({i+1})")
-            await asyncio.sleep(2)
+            await asyncio.sleep(3)
     else:
         raise RuntimeError("RMQ not available")
 
